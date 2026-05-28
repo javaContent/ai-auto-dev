@@ -1,4 +1,4 @@
-# auto-dev-pro
+# ai-auto-dev
 
 AI医疗事业部多Agent编排总调度中枢 - 多需求并行自动开发的完整解决方案。
 
@@ -22,16 +22,16 @@ AI医疗事业部多Agent编排总调度中枢 - 多需求并行自动开发的�
 
 ```bash
 # 单需求号
-auto-dev-pro REQ-001
+ai-auto-dev REQ-001
 
 # 多需求号并行
-auto-dev-pro REQ-001,REQ-002,REQ-003
+ai-auto-dev REQ-001,REQ-002,REQ-003
 ```
 
 ## 目录结构
 
 ```
-skills/auto-dev-pro/
+skills/ai-auto-dev/
 ├── SKILL.md              # 技能定义（核心流程）
 ├── README.md             # 本文件
 ├── config.env            # 配置模板

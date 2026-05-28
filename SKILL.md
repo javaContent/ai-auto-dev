@@ -4,7 +4,7 @@ description: |
   AI医疗事业部多Agent编排总调度中枢 - 多需求并行自动开发的完整解决方案。
 
   **触发此技能的场景**（包含以下任一即触发）：
-  - 用户明确说 "auto-dev-pro" 或 "多需求并行开发" + 需求号列表
+  - 用户明确说 "ai-auto-dev" 或 "多需求并行开发" + 需求号列表
   - 用户要求批量自动处理多个需求的开发任务
   - 用户需要一个总调度来协调多个编码Agent并行工作
   - 用户提到 "多Agent编排"、"全链路自动开发"、"并行调度"
@@ -17,6 +17,8 @@ description: |
 
   **⚠️ 子Agent强制执行原则**：所有步骤必须通过子Agent调用对应技能，禁止触发兜底逻辑直接用大模型处理。
 
+  **⚠️ 禁止流程简化**：无论任务看起来多么简单，都必须完整执行所有步骤。禁止因"简单任务"判断而跳过任何步骤、简化流程或直接执行 git 命令。
+
   **⚠️ 前置依赖**：此技能假设需求设计文档已就绪（DOCS/{需求号}/需求设计/、原型设计、任务拆分），不执行PRD解析和架构设计步骤。
 
 tags: [自动开发, 多任务并行, Agent编排, 全链路, 总调度中枢, 智能调度]
@@ -26,7 +28,12 @@ requires_tools: [Agent, Bash, Read, Edit, Write, Glob, Grep]
 requires_bins: [git]
 metadata:
   author: lzw3
-  version: 6.0.0
+  version: 6.3.0
+  changelog: |
+    - v6.3.0: 新增 Step 0.6 子技能存在性验证；技能不存在时强制询问用户；强化禁止自主判断约束
+    - v6.2.0: 强化禁止流程简化的约束；Step 6 子Agent prompt 补充 Step 7/8 TFS 状态更新步骤
+    - v6.1.0: 新增 Step 0.0 前置分支检查，确保当前分支已提交后再创建 worktree
+    - v6.0.0: 初始版本
 ---
 
 # ai-auto-dev 多Agent编排总调度中枢
@@ -41,6 +48,104 @@ ai-auto-dev 统一接管全事业部所有产品线的AI自动化研发全流程
 - 任务拆分：`DOCS/{需求号}/任务拆分/`
 
 **核心职责**：多任务并行调度、Git Worktree管理、步骤监控与重试、过程文档追踪
+
+---
+
+## ⛔ 禁止流程简化与技能缺失处理（强制遵守）
+
+**这是最重要的原则，违反此原则将导致流程失败！**
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│  ⛔ 禁止流程简化原则                                              │
+├─────────────────────────────────────────────────────────────────┤
+│  1. 禁止因"简单任务"判断而简化流程                                 │
+│  2. 禁止直接执行 git 命令跳过 ai-git-push 技能                     │
+│  3. 禁止跳过任何子Agent调用（Step 2/3/4/5/6 必须调用）             │
+│  4. 禁止跳过 ai-git-push 的 Step 7/8（TFS 状态更新）              │
+│  5. 禁止自主判断"任务不需要完整流程"                               │
+│  6. 所有任务，无论复杂度，都必须完整执行所有步骤                    │
+│  7. ⛔ 技能不存在时禁止自主跳过，必须询问用户                       │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+**常见错误示例**：
+
+| 错误行为 | 正确做法 |
+|----------|----------|
+| ❌ "只有代码提交，直接 git push" | ✅ 调用 ai-git-push 子Agent，执行完整流程包括 Step 7/8 |
+| ❌ "简单需求，跳过代码评审" | ✅ 必须调用 ai-code-review-agent 子Agent |
+| ❌ "已有测试用例，跳过自动化测试" | ✅ 必须调用 ai-automated-test-agent 子Agent |
+| ❌ "不需要更新 TFS 状态" | ✅ ai-git-push 的 Step 7/8 必须执行 |
+| ❌ "ai-code-review-agent 不存在，跳过评审" | ✅ **使用 AskUserQuestion 询问用户处理方式** |
+| ❌ "ai-automated-test-agent 不存在，跳过测试" | ✅ **使用 AskUserQuestion 询问用户处理方式** |
+
+**为什么必须完整执行流程**：
+
+1. **TFS 状态同步**：Step 7/8 确保子任务和需求状态正确更新，跳过会导致状态不一致
+2. **审计追溯**：完整流程确保所有步骤都有记录，便于后续审计
+3. **流程完整性**：任何简化都可能遗漏关键检查点，导致流程失败
+
+---
+
+## ⛔ 技能不存在时的强制处理流程
+
+**核心原则**：当检测到子技能文件不存在时，**禁止自主跳过**，必须使用 AskUserQuestion 工具询问用户。
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│  ⛔ 技能缺失处理原则                                              │
+├─────────────────────────────────────────────────────────────────┤
+│  1. 检测到技能文件不存在 → 禁止自主跳过                            │
+│  2. 检测到技能文件不存在 → 禁止自主判断"不需要该步骤"               │
+│  3. 检测到技能文件不存在 → 必须使用 AskUserQuestion 询问用户       │
+│  4. 用户选择"跳过" → 才能跳过该步骤                               │
+│  5. 用户选择"暂停" → 流程暂停，等待安装技能                       │
+│  6. 用户选择"取消" → 流程终止                                    │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+**技能缺失询问模板**：
+
+```markdown
+AskUserQuestion({
+  questions: [
+    {
+      header: "技能缺失",
+      question: "检测到子技能 {技能名称} 文件不存在（路径：{技能路径}）。该技能用于 {步骤名称}，缺失将影响流程完整性。请选择处理方式：",
+      multiSelect: false,
+      options: [
+        {
+          label: "跳过该步骤",
+          description: "跳过 {步骤名称}，继续执行后续步骤（可能导致流程不完整）"
+        },
+        {
+          label: "暂停流程",
+          description: "暂停流程，等待安装技能后重新触发"
+        },
+        {
+          label: "取消流程",
+          description: "终止本次自动化开发流程"
+        }
+      ]
+    }
+  ]
+})
+```
+
+**用户选择处理逻辑**：
+
+| 用户选择 | 处理方式 |
+|----------|----------|
+| 跳过该步骤 | 记录到 sched_log.md，跳过该步骤，继续下一步 |
+| 暂停流程 | 输出提示信息，流程暂停，等待用户安装技能 |
+| 取消流程 | 输出取消信息，流程终止 |
+
+**⚠️ 禁止的行为**：
+
+- ❌ 检测到技能不存在后，自主决定"简单任务不需要"
+- ❌ 检测到技能不存在后，自主跳过不询问用户
+- ❌ 检测到技能不存在后，自主用其他方式替代（如用 diff 检查替代代码评审）
 
 ---
 
@@ -115,20 +220,25 @@ Agent({
 
 ## ⚠️ 步骤与子技能映射表（强制遵守）
 
-| 步骤 | 步骤名称 | 子技能名称 | 技能文件路径 | 调用方式 |
-|------|----------|------------|--------------|----------|
-| Step 0 | 初始化 | 无（自主执行） | - | 主调度执行 |
-| Step 1 | 创建Worktree | 无（自主执行） | - | 主调度执行 |
-| Step 2 | 后端编码 | backend-dev-pro | .claude/skills/backend-dev-pro/SKILL.md | 子Agent强制调用 |
-| Step 3 | 前端编码 | frontend-dev-pro | .claude/skills/frontend-dev-pro/SKILL.md | 子Agent强制调用 |
-| Step 4 | 代码评审 | code-review-agent | .claude/skills/code-review-agent/SKILL.md | 子Agent强制调用 |
-| Step 5 | 自动化测试 | automated-test-agent | .claude/skills/automated-test-agent/SKILL.md | 子Agent强制调用 |
-| Step 6 | Git提交 | git-push | .claude/skills/git-push/SKILL.md | 子Agent强制调用 |
-| Step 7 | 清理前验证 | 无（自主执行） | - | 主调度执行 |
-| Step 8 | 清理Worktree | 无（自主执行） | - | 主调度执行 |
-| Step 9-11 | 完成 | 无（自主执行） | - | 主调度执行 |
+| 步骤 | 步骤名称 | 子技能名称 | 技能文件路径 | 调用方式 | 存在性验证 |
+|------|----------|------------|--------------|----------|------------|
+| Step 0.0 | 前置分支检查 | ai-git-push（可选） | .claude/skills/ai-git-push/SKILL.md | 主调度执行（用户选择自动提交时调用子Agent） | Step 0.6 验证 |
+| Step 0 | 初始化 | 无（自主执行） | - | 主调度执行 | - |
+| Step 0.6 | 子技能存在性验证 | 无（自主执行） | - | 主调度执行 | ✅ **验证所有子技能** |
+| Step 1 | 创建Worktree | 无（自主执行） | - | 主调度执行 | - |
+| Step 2 | 后端编码 | ai-backend-dev-pro | .claude/skills/ai-backend-dev-pro/SKILL.md | 子Agent强制调用 | ⚠️ Step 0.6 已验证，缺失则跳过或询问 |
+| Step 3 | 前端编码 | ai-frontend-dev-pro | .claude/skills/ai-frontend-dev-pro/SKILL.md | 子Agent强制调用 | ⚠️ Step 0.6 已验证，缺失则跳过或询问 |
+| Step 4 | 代码评审 | ai-code-review-agent | .claude/skills/ai-code-review-agent/SKILL.md | 子Agent强制调用 | ⚠️ Step 0.6 已验证，缺失则跳过或询问 |
+| Step 5 | 自动化测试 | ai-automated-test-agent | .claude/skills/ai-automated-test-agent/SKILL.md | 子Agent强制调用 | ⚠️ Step 0.6 已验证，缺失则跳过或询问 |
+| Step 6 | Git提交 | ai-git-push | .claude/skills/ai-git-push/SKILL.md | 子Agent强制调用 | ⚠️ Step 0.6 已验证，缺失则跳过或询问 |
+| Step 7 | 清理前验证 | 无（自主执行） | - | 主调度执行 | - |
+| Step 8 | 清理Worktree | 无（自主执行） | - | 主调度执行 | - |
+| Step 9-11 | 完成 | 无（自主执行） | - | 主调度执行 | - |
 
-**⚠️ 重要**：Step 2/3/4/5/6 必须通过子Agent调用，禁止自主执行！
+**⚠️ 重要**：
+1. Step 0.6 是子技能存在性验证，必须最先执行！
+2. Step 2/3/4/5/6 必须通过子Agent调用，禁止自主执行！
+3. **Step 0.6 检测到技能缺失时，必须询问用户，禁止自主跳过！**
 
 ---
 
@@ -243,8 +353,12 @@ worktree-{需求号}/DOCS/{需求号}/{步骤}/exec_prog.md
 ## 执行流程总览
 
 ```
+Phase 0: 前置检查（必须最先执行）
+    Step 0.0 → 检查当前分支是否已提交 → 未提交则询问用户处理方式 → 进入 Step 0.1
+    
 Phase 1: 初始化
-    Step 0 → 准备环境、扫描技能、验证前置产出物 → 进入 Step 1
+    Step 0 → 准备环境、扫描技能、验证前置产出物 → 进入 Step 0.6
+    Step 0.6 → ⚠️ 验证子技能文件是否存在 → 技能缺失则询问用户 → 进入 Step 1
     Step 1 → 创建 Worktree 和分支、复制DOCS文档 → 进入 Step 2
     
 Phase 2: 编码实现（对每个需求号依次执行）
@@ -270,6 +384,133 @@ Phase 5: 完成（所有需求号处理完成后）
 
 ## Phase 1: 初始化
 
+### ⚠️ Step 0.0: 前置分支检查（必须最先执行）
+
+**核心目的**：确保当前工作区已提交，避免后续创建 worktree 和分支时出现冲突。
+
+**⚠️ 关键说明**：此步骤是整个流程的前置条件，如果不执行此检查：
+- 创建新分支时可能失败（分支名称冲突）
+- 创建 worktree 时可能失败（工作区有未提交更改）
+- 后续 git push 步骤无法正常执行
+
+**检查方法**：
+
+```bash
+# 检查当前工作区是否有未提交的更改
+git status --porcelain
+```
+
+**判断标准**：
+- 输出为空：工作区干净，可继续执行 → 进入 Step 0.1
+- 输出不为空：工作区有未提交的更改 → **必须询问用户处理方式**
+
+**用户询问流程**（使用 AskUserQuestion 工具）：
+
+当发现工作区有未提交的更改时，必须询问用户选择处理方式：
+
+```
+AskUserQuestion({
+  questions: [
+    {
+      header: "未提交更改",
+      question: "当前工作区有未提交的更改，这将影响后续流程（创建分支和 worktree 可能失败）。请选择处理方式：",
+      multiSelect: false,
+      options: [
+        {
+          label: "自动提交（推荐）",
+          description: "调用 ai-git-push 技能自动提交当前更改，然后继续流程"
+        },
+        {
+          label: "人工处理",
+          description: "暂停流程，等待您手动处理未提交的更改后再继续"
+        },
+        {
+          label: "取消流程",
+          description: "终止本次自动化开发流程"
+        }
+      ]
+    }
+  ]
+})
+```
+
+**用户选择处理**：
+
+| 用户选择 | 处理方式 |
+|----------|----------|
+| 自动提交 | 调用 ai-git-push 技能执行提交，完成后继续 Step 0.1 |
+| 人工处理 | 输出提示信息，流程暂停，等待用户处理后重新触发技能 |
+| 取消流程 | 输出取消信息，流程终止 |
+
+**自动提交执行指令**（当用户选择"自动提交"时）：
+
+```markdown
+Agent({
+    subagent_type: "general-purpose",
+    description: "提交当前工作区更改",
+    prompt: `
+## ⚠️ 强制执行指令
+
+你正在作为 ai-auto-dev 的子 Agent 执行前置提交任务。
+
+### 任务信息
+- 任务类型：前置提交（提交当前工作区更改）
+- 目的：确保工作区干净后再创建 worktree
+
+### ⚠️ 技能执行要求（强制遵守）
+
+**你必须严格执行以下技能文件定义的流程：**
+
+1. 首先使用 Read 工具读取技能文件：
+   - 文件路径：.claude/skills/ai-git-push/SKILL.md
+   
+2. **严格按照技能文件中定义的步骤顺序执行**
+3. **禁止跳过任何步骤**
+
+### 完成后动作
+1. 验证工作区状态（git status --porcelain 应为空）
+2. 静默返回，不输出任何状态报告或总结
+`,
+    model: "sonnet"
+})
+```
+
+**人工处理提示信息**（当用户选择"人工处理"时）：
+
+```
+⚠️ 流程暂停 - 需要人工处理
+
+当前工作区有未提交的更改，您选择了人工处理方式。
+
+请按以下步骤操作：
+1. 手动提交或暂存当前更改
+2. 确保工作区干净后（git status --porcelain 输出为空）
+3. 重新触发 ai-auto-dev 技能继续流程
+
+未提交的文件列表：
+{列出 git status --porcelain 的输出内容}
+```
+
+**取消流程提示信息**（当用户选择"取消流程"时）：
+
+```
+⚠️ 流程已取消
+
+您取消了本次自动化开发流程。
+
+当前工作区仍有未提交的更改，建议：
+- 使用 ai-git-push 技能提交更改
+- 或手动处理后再重新触发 ai-auto-dev 技能
+```
+
+**完成后动作**：
+- 工作区干净：立即进入 Step 0.1
+- 用户选择自动提交且提交成功：进入 Step 0.1
+- 用户选择人工处理：流程暂停，等待用户重新触发
+- 用户选择取消流程：流程终止
+
+---
+
 ### Step 0: 初始化
 
 执行以下步骤：
@@ -279,6 +520,7 @@ Phase 5: 完成（所有需求号处理完成后）
 **Step 0.3**: 读取 `DOCS/config.env` 获取调度参数配置（主工作区）
 **Step 0.4**: 确定并发上限（MAX_CONCURRENT_TASKS）
 **Step 0.5**: ⚠️ **验证前置产出物是否存在**
+**Step 0.6**: ⚠️ **验证子技能文件是否存在（强制执行）**
 
 对于每个需求号，验证以下文件是否存在：
 - `DOCS/{需求号}/需求设计/requirement.md` - 需求设计文档
@@ -286,6 +528,80 @@ Phase 5: 完成（所有需求号处理完成后）
 - `DOCS/{需求号}/任务拆分/任务索引.md` - 任务拆分清单
 
 如果前置产出物缺失，记录错误并跳过该需求号。
+
+---
+
+**⚠️ Step 0.6: 子技能存在性验证（必须执行）**
+
+**核心目的**：在流程开始前验证所有子技能文件是否存在，避免执行中途发现技能缺失导致流程中断。
+
+**必须验证的子技能列表**：
+
+| 步骤 | 子技能名称 | 技能文件路径 | 用途 |
+|------|------------|--------------|------|
+| Step 2 | ai-backend-dev-pro | `.claude/skills/ai-backend-dev-pro/SKILL.md` | 后端编码 |
+| Step 3 | ai-frontend-dev-pro | `.claude/skills/ai-frontend-dev-pro/SKILL.md` | 前端编码 |
+| Step 4 | ai-code-review-agent | `.claude/skills/ai-code-review-agent/SKILL.md` | 代码评审 |
+| Step 5 | ai-automated-test-agent | `.claude/skills/ai-automated-test-agent/SKILL.md` | 自动化测试 |
+| Step 6 | ai-git-push | `.claude/skills/ai-git-push/SKILL.md` | Git提交 |
+
+**验证方法**：使用 Glob 工具检查每个技能文件路径是否存在。
+
+```
+Glob({
+    pattern: ".claude/skills/{技能名称}/SKILL.md"
+})
+```
+
+**验证结果处理**：
+
+| 结果 | 处理方式 |
+|------|----------|
+| 所有技能存在 | ✅ 继续进入 Step 1 |
+| 有技能缺失 | ⛔ **必须使用 AskUserQuestion 询问用户** |
+
+**技能缺失询问流程**（使用 AskUserQuestion 工具）：
+
+当检测到技能缺失时，对每个缺失的技能逐一询问用户：
+
+```markdown
+AskUserQuestion({
+  questions: [
+    {
+      header: "技能缺失",
+      question: "检测到子技能 {技能名称} 文件不存在（路径：.claude/skills/{技能名称}/SKILL.md）。该技能用于 {步骤名称}，缺失将影响流程完整性。请选择处理方式：",
+      multiSelect: false,
+      options: [
+        {
+          label: "跳过该步骤",
+          description: "跳过 {步骤名称}，继续执行后续步骤（可能导致流程不完整）"
+        },
+        {
+          label: "暂停流程",
+          description: "暂停流程，等待安装技能后重新触发"
+        },
+        {
+          label: "取消流程",
+          description: "终止本次自动化开发流程"
+        }
+      ]
+    }
+  ]
+})
+```
+
+**⚠️ 禁止的行为**：
+- ❌ 检测到技能缺失后，自主决定跳过不询问用户
+- ❌ 检测到技能缺失后，自主判断"简单任务不需要该技能"
+- ❌ 检测到技能缺失后，自主用其他方式替代
+
+**用户选择处理**：
+
+| 用户选择 | 处理方式 |
+|----------|----------|
+| 跳过该步骤 | 记录缺失技能到调度日志，该步骤标记为 `skipped: missing_skill`，继续验证下一个技能 |
+| 暂停流程 | 输出提示信息，流程暂停，等待用户安装技能后重新触发 |
+| 取消流程 | 输出取消信息，流程终止 |
 
 **完成后**：立即进入 Step 1
 
@@ -358,7 +674,7 @@ cp -r DOCS/{需求号}/任务拆分/* worktree-{需求号}/DOCS/{需求号}/任�
 
 ### Step 2: 后端编码（子Agent强制调用）
 
-**⚠️ 必须通过子Agent调用 backend-dev-pro 技能，禁止自主执行！**
+**⚠️ 必须通过子Agent调用 ai-backend-dev-pro 技能，禁止自主执行！**
 
 **⚠️ 关键：子Agent从 worktree 内的 DOCS 目录读取已复制的需求设计文档**
 
@@ -381,7 +697,7 @@ Agent({
 **你必须严格执行以下技能文件定义的流程：**
 
 1. 首先使用 Read 工具读取技能文件：
-   - 文件路径：.claude/skills/backend-dev-pro/SKILL.md
+   - 文件路径：.claude/skills/ai-backend-dev-pro/SKILL.md
    
 2. **严格按照技能文件中定义的步骤顺序执行**：
    - Step 0：准入检查
@@ -427,7 +743,7 @@ mvn compile -f worktree-{需求号}/icis/pom.xml -DskipTests
 
 ### Step 3: 前端编码（子Agent强制调用）
 
-**⚠️ 必须通过子Agent调用 frontend-dev-pro 技能，禁止自主执行！**
+**⚠️ 必须通过子Agent调用 ai-frontend-dev-pro 技能，禁止自主执行！**
 
 **⚠️ 关键：子Agent从 worktree 内的 DOCS 目录读取已复制的需求设计文档**
 
@@ -450,7 +766,7 @@ Agent({
 **你必须严格执行以下技能文件定义的流程：**
 
 1. 首先使用 Read 工具读取技能文件：
-   - 文件路径：.claude/skills/frontend-dev-pro/SKILL.md
+   - 文件路径：.claude/skills/ai-frontend-dev-pro/SKILL.md
    
 2. **严格按照技能文件中定义的步骤顺序执行**：
    - Step 0：准入检查
@@ -495,7 +811,7 @@ Agent({
 
 ### Step 4: 代码评审（子Agent强制调用）
 
-**⚠️ 必须通过子Agent调用 code-review-agent 技能，禁止自主执行！**
+**⚠️ 必须通过子Agent调用 ai-code-review-agent 技能，禁止自主执行！**
 
 ```markdown
 Agent({
@@ -516,7 +832,7 @@ Agent({
 **你必须严格执行以下技能文件定义的流程：**
 
 1. 首先使用 Read 工具读取技能文件：
-   - 文件路径：.claude/skills/code-review-agent/SKILL.md
+   - 文件路径：.claude/skills/ai-code-review-agent/SKILL.md
    
 2. **严格按照技能文件中定义的步骤顺序执行**：
    - Stage 1：预处理（参数验证、TFS连接、分支差异计算）
@@ -559,7 +875,7 @@ Agent({
 
 ### Step 5: 自动化测试（子Agent强制调用）
 
-**⚠️ 必须通过子Agent调用 automated-test-agent 技能，禁止自主执行！**
+**⚠️ 必须通过子Agent调用 ai-automated-test-agent 技能，禁止自主执行！**
 
 ```markdown
 Agent({
@@ -580,7 +896,7 @@ Agent({
 **你必须严格执行以下技能文件定义的流程：**
 
 1. 首先使用 Read 工具读取技能文件：
-   - 文件路径：.claude/skills/automated-test-agent/SKILL.md
+   - 文件路径：.claude/skills/ai-automated-test-agent/SKILL.md
    
 2. **严格按照技能文件中定义的步骤顺序执行**：
    - Stage 1：前置产出物收集（读取需求设计/架构设计/代码审查结果）
@@ -626,9 +942,11 @@ Agent({
 
 ### Step 6: Git提交（子Agent强制调用）
 
-**⚠️ 必须通过子Agent调用 git-push 技能，禁止自主执行！**
+**⚠️ 必须通过子Agent调用 ai-git-push 技能，禁止自主执行！**
 
-**⚠️ 关键：DOCS 目录已创建在 worktree 内，git-push 子Agent执行 `git add -A` 时会自动包含代码和文档**
+**⚠️ 关键：DOCS 目录已创建在 worktree 内，ai-git-push 子Agent执行 `git add -A` 时会自动包含代码和文档**
+
+**⚠️ TFS 状态更新：ai-git-push 包含 Step 7/8 用于更新 TFS 子任务和需求状态，必须完整执行！**
 
 ```markdown
 Agent({
@@ -642,16 +960,16 @@ Agent({
 ### 任务信息
 - 需求号：{需求号}
 - Worktree路径：worktree-{需求号}
-- 任务类型：Git提交
+- 任务类型：Git提交 + TFS状态更新
 
 ### ⚠️ 技能执行要求（强制遵守）
 
 **你必须严格执行以下技能文件定义的流程：**
 
 1. 首先使用 Read 工具读取技能文件：
-   - 文件路径：.claude/skills/git-push/SKILL.md
+   - 文件路径：.claude/skills/ai-git-push/SKILL.md
    
-2. **严格按照技能文件中定义的步骤顺序执行**：
+2. **严格按照技能文件中定义的步骤顺序执行（共8个步骤）**：
    - Step 0：项目检测与模式判断
    - Step 1：准入检查（检测 sched_log.md 所有步骤状态）
    - Step 2：工作区检查
@@ -659,10 +977,18 @@ Agent({
    - Step 4：更新文档
    - Step 5：准出检查
    - Step 6：自动推送
+   - **Step 7：更新子任务状态（推送成功后必须执行）**
+   - **Step 8：更新需求状态（所有子任务已关闭后必须执行）**
+   - **⛔ 禁止跳过 Step 7 和 Step 8！这两个步骤负责 TFS 状态同步**
    - **禁止跳过任何步骤**
    - **禁止自主简化流程**
 
-3. 技能文件中定义的静默返回模式必须遵守
+3. **⚠️ TFS 状态更新说明**：
+   - Step 7 会将所有子任务状态更新为"已关闭"
+   - Step 8 会将需求状态更新为"已解决"
+   - 这是流程完整性要求，跳过会导致 TFS 状态不一致
+
+4. 技能文件中定义的静默返回模式必须遵守
 
 ### ⚠️ 文档路径约定
 - 调度日志：worktree-{需求号}/DOCS/{需求号}/sched_log.md
@@ -687,31 +1013,35 @@ Agent({
 
 ### Step 7: 清理前验证
 
-验证以下条件：
+**核心目的**：验证前置步骤完成状态，确保流程完整性可追溯。
 
-| 验证项 | 检查方法 | 期望结果 |
-|--------|----------|----------|
-| Git提交状态 | 读取 `worktree-{需求号}/DOCS/{需求号}/sched_log.md` | Step 6 状态为 success |
-| 工作区状态 | `git -C worktree-{需求号} status --porcelain` | 输出为空 |
+执行内容：
+1. 验证 Git 提交状态（读取 sched_log.md 检查 Step 6 状态）
+2. 验证工作区状态（`git -C worktree-{需求号} status --porcelain`）
+3. 使用 Edit 工具更新 sched_log.md Step 7 部分
 
-**完成后**：
-- 更新 `worktree-{需求号}/DOCS/{需求号}/sched_log.md` Step 7 状态为 success/skipped
-- 立即进入 Step 8
+**详细执行指令**：见 [step-execution.md](references/step-execution.md#step-7-清理前验证)
 
-**验证失败处理**：记录原因，保留 worktree，跳过 Step 8，继续处理下一个需求号
+**完成后动作**：
+- 验证通过：进入 Step 8
+- 验证失败：跳过 Step 8，将 Step 8 状态设为 skipped
 
 ---
 
 ### Step 8: 清理 Worktree
 
-```bash
-git worktree remove worktree-{需求号} --force
-```
+**核心目的**：释放开发隔离环境，完成资源回收。
 
-**完成后**：
-- 更新 sched_log.md Step 8 状态为 success
-- 如有其他需求号未处理：进入 Step 1 处理下一个需求号
-- 所有需求号已处理完毕：进入 Phase 5（Step 9）
+执行内容：
+1. 执行清理命令（`git worktree remove worktree-{需求号} --force`）
+2. 验证清理结果（`git worktree list`）
+3. 使用 Edit 工具更新 sched_log.md Step 8 部分
+
+**详细执行指令**：见 [step-execution.md](references/step-execution.md#step-8-清理-worktree)
+
+**完成后动作**：
+- 有其他需求号未处理：进入 Step 1 处理下一个
+- 所有需求号已处理完毕：进入 Step 9
 
 ---
 
@@ -719,118 +1049,46 @@ git worktree remove worktree-{需求号} --force
 
 ### Step 9: 更新调度日志最终状态
 
-更新 `DOCS/{需求号}/sched_log.md` 的整体状态为"成功"或"失败"。
+**核心目的**：汇总执行结果，提供流程完成度全景视图。
 
-**完成后**：立即进入 Step 10
+执行内容：
+1. 读取 sched_log.md 获取启动时间和各步骤状态
+2. 计算统计数据（整体耗时、成功/失败/跳过步骤数）
+3. 使用 Edit 工具更新流程完成状态部分
+
+**详细执行指令**：见 [step-execution.md](references/step-execution.md#step-9-更新调度日志最终状态)
+
+**完成后**：进入 Step 10
 
 ### Step 10: 生成执行汇总报告
 
 生成汇总报告，包含各需求号完成状态、代码变更统计。
 
-**完成后**：立即进入 Step 11
+**完成后**：进入 Step 11
 
 ### Step 11: 输出工作总结（唯一终点）
 
-**⚠️ 这是整个流程的唯一终点，唯一允许输出总结的步骤**
+这是整个流程的唯一终点，唯一允许向用户输出总结的步骤。
 
-```
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-✅ ai-auto-dev 流程完成
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-## 执行汇总
-| 需求号 | 状态 | 分支 |
-|--------|------|------|
-| {需求号} | ✅ 成功 | feature/{需求号} |
-
-## 代码变更统计
-| 需求号 | 新增文件 | 修改文件 |
-|--------|----------|----------|
-
-## 后续操作
-- 合并分支：使用 git-merge 技能
-- 部署验证：联系测试团队
-
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-```
-
-**流程结束**：输出总结后，技能执行完毕，等待用户下一步指令。
+**输出格式**：见 [step-execution.md](references/step-execution.md#step-11-输出工作总结唯一终点)
 
 ---
 
 ## 调度日志模板
 
-**⚠️ 路径**：`worktree-{需求号}/DOCS/{需求号}/sched_log.md`
+**路径**：`worktree-{需求号}/DOCS/{需求号}/sched_log.md`
 
-`sched_log.md` 必须包含以下所有步骤：
+**完整模板**：见 [sched_log-template.md](references/sched_log-template.md)
 
-```markdown
-# 调度日志 - 需求 {需求号}
+模板使用唯一占位符标记（如 `<!-- STEP7_BLOCK -->` 到 `<!-- STEP7_END -->`），便于 Edit 工具精确匹配。
 
-> 需求名称：{需求名称}
-> 启动时间：{时间}
-> 调度模式：子Agent强制调用
-> DOCS路径：worktree-{需求号}/DOCS/{需求号}/
-> 前置依赖：需求设计文档已就绪（DOCS/{需求号}/需求设计/）
+**关键步骤字段**：
 
----
-
-## 步骤执行记录
-
-### Step 0: 初始化
-- **状态**：{success/failed}
-- **前置验证**：{需求设计文档存在/缺失}
-
-### Step 1: 创建 Worktree 和分支 + 复制DOCS文档
-- **状态**：{pending/success/failed}
-- **Worktree路径**：worktree-{需求号}
-- **分支名称**：feature/{需求号}
-- **DOCS目录**：worktree-{需求号}/DOCS/{需求号}/
-- **前置产出物复制**：{成功/失败}
-
-### Step 2: 后端编码
-- **状态**：{pending/success/failed}
-- **调度方式**：子Agent强制调用（backend-dev-pro）
-- **技能文件**：.claude/skills/backend-dev-pro/SKILL.md
-- **前置产出物路径**：worktree-{需求号}/DOCS/{需求号}/需求设计/
-
-### Step 3: 前端编码
-- **状态**：{pending/success/failed}
-- **调度方式**：子Agent强制调用（frontend-dev-pro）
-- **技能文件**：.claude/skills/frontend-dev-pro/SKILL.md
-- **前置产出物路径**：worktree-{需求号}/DOCS/{需求号}/需求设计/
-
-### Step 4: 代码评审
-- **状态**：{pending/success/failed}
-- **调度方式**：子Agent强制调用（code-review-agent）
-- **技能文件**：.claude/skills/code-review-agent/SKILL.md
-- **评审记录**：worktree-{需求号}/DOCS/{需求号}/代码审查/
-
-### Step 5: 自动化测试
-- **状态**：{pending/success/failed}
-- **调度方式**：子Agent强制调用（automated-test-agent）
-- **技能文件**：.claude/skills/automated-test-agent/SKILL.md
-- **测试记录**：worktree-{需求号}/DOCS/{需求号}/自动化测试/
-
-### Step 6: Git提交
-- **状态**：{pending/success/failed}
-- **调度方式**：子Agent强制调用（git-push）
-- **技能文件**：.claude/skills/git-push/SKILL.md
-- **提交内容**：代码 + DOCS文档
-
-### Step 7: 清理前验证
-- **状态**：{pending/success/failed}
-
-### Step 8: 清理 Worktree
-- **状态**：{pending/success/skipped/failed}
-
----
-
-## 流程完成状态
-
-- **整体状态**：{进行中/成功/失败}
-- **完成时间**：{时间或"-"}
-```
+| 步骤 | 核心字段 | 更新时机 |
+|------|----------|----------|
+| Step 7 | 状态、验证项、验证结果、执行时间 | 清理前验证完成 |
+| Step 8 | 状态、清理操作、清理结果、执行时间 | Worktree清理完成 |
+| 流程完成状态 | 整体状态、整体耗时、成功/失败/跳过步骤 | Step 9 执行时 |
 
 ---
 
@@ -859,9 +1117,9 @@ git worktree remove worktree-{需求号} --force
 |------|------|------|
 | PRD_Auto | 前置独立执行 | 在 ai-auto-dev 之前独立执行，产出需求设计文档 |
 | architecture_design | 前置独立执行 | 在 ai-auto-dev 之前独立执行，产出架构设计文档 |
-| backend-dev-pro | 子Agent调用 | 由 ai-auto-dev 调度执行 |
-| frontend-dev-pro | 子Agent调用 | 由 ai-auto-dev 调度执行 |
-| code-review-agent | 子Agent调用 | 由 ai-auto-dev 调度执行 |
-| automated-test-agent | 子Agent调用 | 由 ai-auto-dev 调度执行 |
-| git-push | 子Agent调用 | 由 ai-auto-dev 调度执行 |
-| git-merge | 后续独立执行 | 在 ai-auto-dev 完成后独立执行 |
+| ai-backend-dev-pro | 子Agent调用 | 由 ai-auto-dev 调度执行 |
+| ai-frontend-dev-pro | 子Agent调用 | 由 ai-auto-dev 调度执行 |
+| ai-code-review-agent | 子Agent调用 | 由 ai-auto-dev 调度执行 |
+| ai-automated-test-agent | 子Agent调用 | 由 ai-auto-dev 调度执行 |
+| ai-git-push | 子Agent调用 | 由 ai-auto-dev 调度执行 |
+| ai-git-merge | 后续独立执行 | 在 ai-auto-dev 完成后独立执行 |

@@ -9,7 +9,7 @@ Git Worktree 允许在同一仓库中同时检出多个分支到不同目录，�
 - **避免频繁切换分支**：无需 stash 或 checkout
 - **并行开发支持**：多个需求可同时开发
 
-## Worktree 在 auto-dev-pro 中的应用
+## Worktree 在 ai-auto-dev 中的应用
 
 ### 创建规则
 - Worktree路径：`worktree-{需求号}`
@@ -55,7 +55,7 @@ git worktree remove worktree-REQ-001 --force
 git worktree prune
 ```
 
-## auto-dev-pro Worktree 脚本
+## ai-auto-dev Worktree 脚本
 
 ### init-worktree.sh
 ```bash
