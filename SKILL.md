@@ -31,8 +31,9 @@ requires_tools: [Agent, Bash, Read, Edit, Write, Glob, Grep]
 requires_bins: [git]
 metadata:
   author: lzw3
-  version: 6.4.0
+  version: 6.5.0
   changelog: |
+    - v6.5.0: 适配 ai-prd-auto 前置分支创建；Step 1 检测已存在的 feature 分支并复用；Step 1.5 补充 DOCS 同步说明
     - v6.4.0: 新增前置文档智能检查逻辑：Step 0.5 改为检查DOCS/附件/调用ai-prd-auto自动补全
     - v6.3.0: 新增 Step 0.6 子技能存在性验证；技能不存在时强制询问用户；强化禁止自主判断约束
     - v6.2.0: 强化禁止流程简化的约束；Step 6 子Agent prompt 补充 Step 7/8 TFS 状态更新步骤
@@ -314,15 +315,15 @@ git worktree remove worktree-{需求号} --force
 
 > **关键设计**：DOCS 目录必须创建在 **worktree 内**，与代码同位置，确保 git-push 子Agent能同时提交代码和文档。
 
-> **前置依赖**：需求设计文档已存在于 DOCS/{需求号}/ 目录下（由 PRD_Auto 和 architecture_design 技能独立执行产出）
+> **前置依赖**：需求设计文档已存在于 DOCS/{需求号}/ 目录下（由 ai-prd-auto 和 ai-architecture-design 技能独立执行产出）
 
 ```
 DOCS/{需求号}/                    ← 主工作区 DOCS（前置产出物，已就绪）
-├── 需求设计/                     ← PRD_Auto 产出（已存在）
+├── 需求设计/                     ← ai-prd-auto 产出（已存在）
 │   ├── requirement.md
 │   ├── prototype/
 │   └── exec_prog.md
-├── 架构设计/                     ← architecture_design 产出（已存在）
+├── 架构设计/                     ← ai-architecture-design 产出（已存在）
 │   ├── module_design.md
 │   ├── schema.sql
 │   ├── api_spec.yaml
@@ -952,15 +953,34 @@ AskUserQuestion({
 
 **⚠️ 重要：禁止使用 EnterWorktree 工具**
 
-```bash
-# 1. 创建 worktree
-git worktree add worktree-{需求号} -b feature/{需求号} --no-track
+**分支检测**：`feature/{需求号}` 分支可能已由 `ai-prd-auto` 前置创建并推送。创建 worktree 前先检测：
 
-# 2. 验证创建结果
+```bash
+# 1. 检测分支是否存在
+LOCAL_BRANCH=$(git branch --list "feature/{需求号}" 2>/dev/null)
+REMOTE_BRANCH=$(git branch -r --list "origin/feature/{需求号}" 2>/dev/null)
+
+# 2a. 远程存在但本地不存在 → 先 fetch
+if [ -z "$LOCAL_BRANCH" ] && [ -n "$REMOTE_BRANCH" ]; then
+    git fetch origin "feature/{需求号}"
+fi
+
+# 2b. 分支已存在（本地或远程）→ 基于现有分支创建 worktree
+if [ -n "$LOCAL_BRANCH" ] || [ -n "$REMOTE_BRANCH" ]; then
+    git worktree add worktree-{需求号} "feature/{需求号}"
+else
+    # 2c. 分支不存在 → 创建新分支和 worktree（原逻辑）
+    git worktree add worktree-{需求号} -b "feature/{需求号}" --no-track
+fi
+
+# 3. 验证创建结果
 git worktree list
+git -C worktree-{需求号} branch --show-current
 ```
 
 **Step 1.5: 在 worktree 内创建 DOCS 目录结构并复制前置产出物**
+
+> **前置分支场景**：若 `feature/{需求号}` 由 `ai-prd-auto` 前置创建并推送，worktree 中可能已包含 `DOCS/{需求号}/` 下的需求分析产物。本步骤的复制操作会将主工作区中可能新增的 DOCS（如 `ai-architecture-design` 产出的架构设计文档）覆盖同步到 worktree，确保包含所有最新产物。已存在的需求分析产物不会被重复提交。
 
 ```bash
 # 创建 DOCS 目录结构（在 worktree 内）

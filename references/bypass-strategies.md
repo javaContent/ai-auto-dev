@@ -1,6 +1,6 @@
 # Bypass 策略表
 
-auto-dev-pro 全自动执行时，所有子Agent必须跳过用户交互点。
+ai-auto-dev 全自动执行时，所有子Agent必须跳过用户交互点。
 
 ## 全局规则
 
